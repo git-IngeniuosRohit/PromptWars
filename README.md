@@ -23,7 +23,7 @@ TraceTutor preserves the **Official Featured Binary Search Challenge** as its pr
 
 - **Frontend:** React 19, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons
 - **Backend:** Vercel-compatible Node.js Serverless API Functions (`api/tutor.js`, `api/universal-tutor.js`, `api/health.js`)
-- **AI SDK & Model:** Official Google GenAI JavaScript SDK (`@google/genai` 3.7.0) using the free-tier `gemini-4-hydrogen` model via `client.interactions.create()` (`store: false`, `thinking_level: 'low'`, JSON Schema structured output)
+- **AI SDK & Models:** Official Google GenAI JavaScript SDK (`@google/genai` 3.7.0) using the free-tier `gemini-3.8-flash` primary model with automatic fallback to free-tier `gemini-3.5-flash-lite` via `client.interactions.create()` (`store: false`, `thinking_level: 'low'`, JSON Schema structured output)
 - **Testing:** Node.js test runner (`node --test tests/*.test.js`)
 
 ## Local Setup
@@ -36,7 +36,7 @@ TraceTutor preserves the **Official Featured Binary Search Challenge** as its pr
    ```bash
    cp .env.example .env.local
    ```
-   Set `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-4-hydrogen` in `.env.local` (never commit `.env.local`).
+   Set `GEMINI_API_KEY`, `GEMINI_PRIMARY_MODEL=gemini-3.8-flash`, and `GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite` in `.env.local` (never commit `.env.local`).
 3. Run development server:
    ```bash
    npm run dev

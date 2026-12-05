@@ -1,6 +1,8 @@
-import { GoogleGenAI } from '@google/genai';
 import { UNIVERSAL_STATUSES } from '../shared/universalTutorEngine.js';
-import { AiServiceError, parseJsonSafely } from './geminiTutor.js';
+import {
+  AiServiceError,
+  executeWithModelFallback,
+} from './geminiClient.js';
 
 const VALID_CLASSIFICATIONS = [
   'correct',
@@ -198,62 +200,23 @@ ${learnerMessage}
 Follow Mode="${mode}" strictly and return valid JSON matching the schema.`;
 }
 
-export async function evaluateUniversalWithGemini({ mode, session, learnerMessage }) {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
-    throw new AiServiceError(
-      'GEMINI_API_KEY is missing. Add your Gemini Developer API key to .env.local (locally) or Vercel Environment Variables to enable the AI tutor.',
-      { code: 'MISSING_API_KEY', statusCode: 503 }
-    );
-  }
+export async function evaluateUniversalWithGemini({
+  mode,
+  session,
+  learnerMessage,
+  createInteraction,
+}) {
+  const result = await executeWithModelFallback({
+    systemInstruction: UNIVERSAL_SYSTEM_INSTRUCTION,
+    input: buildUniversalPrompt({ mode, session, learnerMessage }),
+    schema: UNIVERSAL_RESPONSE_SCHEMA,
+    temperature: 0.25,
+    thinkingLevel: 'low',
+    maxOutputTokens: 4096,
+    validatePayload: validateUniversalPayload,
+    requestLabel: `universal:${session?.topicId || 'general'}:${mode}`,
+    createInteraction,
+  });
 
-  const model = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
-  const client = new GoogleGenAI({ apiKey });
-
-  let interaction;
-  try {
-    interaction = await client.interactions.create({
-      model,
-      system_instruction: UNIVERSAL_SYSTEM_INSTRUCTION,
-      input: buildUniversalPrompt({ mode, session, learnerMessage }),
-      store: false,
-      generation_config: {
-        temperature: 0.25,
-        thinking_level: 'low',
-        max_output_tokens: 4096,
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: UNIVERSAL_RESPONSE_SCHEMA,
-      },
-    });
-  } catch (err) {
-    const status = err?.status || err?.statusCode || 502;
-    const rawMsg = err?.message || 'Unknown error communicating with Gemini API.';
-    throw new AiServiceError(`Gemini API request failed: ${rawMsg}`, {
-      code: status === 429 ? 'RATE_LIMITED' : 'GEMINI_API_ERROR',
-      statusCode: status === 429 ? 429 : 502,
-    });
-  }
-
-  const rawText = interaction?.output_text;
-  if (!rawText || typeof rawText !== 'string') {
-    throw new AiServiceError('Gemini API returned an empty response.', {
-      code: 'EMPTY_AI_RESPONSE',
-      statusCode: 502,
-    });
-  }
-
-  let parsed;
-  try {
-    parsed = parseJsonSafely(rawText);
-  } catch {
-    throw new AiServiceError('Gemini API returned malformed JSON output.', {
-      code: 'INVALID_AI_JSON',
-      statusCode: 502,
-    });
-  }
-
-  return validateUniversalPayload(parsed);
+  return result.data;
 }

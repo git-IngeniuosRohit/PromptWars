@@ -1,3 +1,5 @@
+import { getConfiguredModels } from './geminiClient.js';
+
 export default function handler(req, res) {
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -9,10 +11,14 @@ export default function handler(req, res) {
       process.env.GOOGLE_API_KEY
   );
 
+  const { primaryModel, fallbackModel } = getConfiguredModels();
+
   return res.status(200).json({
     ok: true,
     service: 'TraceTutor API',
-    model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    model: primaryModel,
+    primaryModel,
+    fallbackModel,
     aiConfigured: hasApiKey,
   });
 }

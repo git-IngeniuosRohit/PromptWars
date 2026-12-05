@@ -1,4 +1,7 @@
-import { GoogleGenAI } from '@google/genai';
+import {
+  AiServiceError,
+  executeWithModelFallback,
+} from './geminiClient.js';
 import {
   CHECKPOINT_STATUSES,
   CONCEPT_CARD,
@@ -6,14 +9,7 @@ import {
   REFERENCE_TRACE,
 } from '../shared/binarySearchData.js';
 
-export class AiServiceError extends Error {
-  constructor(message, { code = 'AI_PROVIDER_ERROR', statusCode = 502 } = {}) {
-    super(message);
-    this.name = 'AiServiceError';
-    this.code = code;
-    this.statusCode = statusCode;
-  }
-}
+export { AiServiceError };
 
 const VALID_CLASSIFICATIONS = [
   'correct',
@@ -207,69 +203,24 @@ ${learnerMessage}
 Evaluate the learner's understanding across the run so far, remember any previous hints given, and return the structured JSON object.`;
 }
 
-export function parseJsonSafely(rawText) {
-  const trimmed = rawText.trim();
-  const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
-  return JSON.parse(candidate);
-}
+export async function evaluateWithGemini({
+  mode,
+  learnerMessage,
+  state,
+  nextTurn,
+  createInteraction,
+}) {
+  const result = await executeWithModelFallback({
+    systemInstruction: SYSTEM_INSTRUCTION,
+    input: buildConversationPrompt({ mode, learnerMessage, state, nextTurn }),
+    schema: RESPONSE_SCHEMA,
+    temperature: 0.2,
+    thinkingLevel: 'low',
+    maxOutputTokens: 4096,
+    validatePayload: validateAiPayload,
+    requestLabel: `binary-search:${mode}:turn-${nextTurn}`,
+    createInteraction,
+  });
 
-export async function evaluateWithGemini({ mode, learnerMessage, state, nextTurn }) {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
-    throw new AiServiceError(
-      'GEMINI_API_KEY is missing. Add your Gemini Developer API key to .env.local (locally) or Vercel Environment Variables to enable the AI tutor.',
-      { code: 'MISSING_API_KEY', statusCode: 503 }
-    );
-  }
-
-  const model = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
-  const client = new GoogleGenAI({ apiKey });
-
-  let interaction;
-  try {
-    interaction = await client.interactions.create({
-      model,
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: buildConversationPrompt({ mode, learnerMessage, state, nextTurn }),
-      store: false,
-      generation_config: {
-        temperature: 0.2,
-        thinking_level: 'low',
-        max_output_tokens: 4096,
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RESPONSE_SCHEMA,
-      },
-    });
-  } catch (err) {
-    const status = err?.status || err?.statusCode || 502;
-    const rawMsg = err?.message || 'Unknown error communicating with Gemini API.';
-    throw new AiServiceError(`Gemini API request failed: ${rawMsg}`, {
-      code: status === 429 ? 'RATE_LIMITED' : 'GEMINI_API_ERROR',
-      statusCode: status === 429 ? 429 : 502,
-    });
-  }
-
-  const rawText = interaction?.output_text;
-  if (!rawText || typeof rawText !== 'string') {
-    throw new AiServiceError('Gemini API returned an empty response.', {
-      code: 'EMPTY_AI_RESPONSE',
-      statusCode: 502,
-    });
-  }
-
-  let parsed;
-  try {
-    parsed = parseJsonSafely(rawText);
-  } catch {
-    throw new AiServiceError('Gemini API returned malformed JSON output.', {
-      code: 'INVALID_AI_JSON',
-      statusCode: 502,
-    });
-  }
-
-  return validateAiPayload(parsed);
+  return result.data;
 }

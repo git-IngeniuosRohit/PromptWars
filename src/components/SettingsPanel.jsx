@@ -145,9 +145,15 @@ export function SettingsPanel({
           </div>
           <div className="mt-3 space-y-1.5 font-mono text-xs text-slate-600 dark:text-slate-300">
             <p>
-              Model:{' '}
+              Primary Model:{' '}
               <span className="font-semibold text-slate-900 dark:text-emerald-400">
-                {health?.model || 'gemini-4-hydrogen'}
+                {health?.primaryModel || health?.model || 'gemini-3.8-flash'}
+              </span>
+            </p>
+            <p>
+              Fallback Model:{' '}
+              <span className="font-semibold text-slate-900 dark:text-cyan-400">
+                {health?.fallbackModel || 'gemini-3.5-flash-lite'}
               </span>
             </p>
             <p className="flex items-center gap-1.5">
