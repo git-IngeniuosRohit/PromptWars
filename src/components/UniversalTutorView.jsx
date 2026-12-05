@@ -3,11 +3,12 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Compass,
   Eye,
   Lightbulb,
-  Lock,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -15,96 +16,90 @@ import {
   Terminal,
   User,
 } from 'lucide-react';
-import { getProblemsByTopic, getTopicById } from '../../shared/curriculumData.js';
+import {
+  getMainTopicById,
+  PROBLEMS,
+  TOPICS,
+} from '../../shared/curriculumData.js';
 import { createInitialUniversalSession } from '../../shared/universalTutorEngine.js';
 import { LearningTracePanel } from './LearningTracePanel.jsx';
 
-const SAMPLE_CUSTOM_PROBLEMS = [
-  {
-    title: 'A + B Sum',
-    statement: 'Given two integers A and B, read them and print their sum A + B.',
-  },
-  {
-    title: 'Count Even Numbers in Array',
-    statement: 'Given an array of integers, count how many elements are even.',
-  },
-  {
-    title: 'Recursive Sum of Digits',
-    statement: 'Write a recursive function to compute the sum of digits of a non-negative integer N.',
-  },
-];
-
 export function UniversalTutorView({
   topicId,
-  initialProblem,
-  completedIds,
+  initialPromptText,
+  initialCuratedProblem,
+  onClearInitialLaunch,
   onMarkCompleted,
+  onRecordHistory,
 }) {
-  const isCustomMode = topicId === 'custom';
-  const topic = !isCustomMode ? getTopicById(topicId) : null;
-  const topicProblems = !isCustomMode ? getProblemsByTopic(topicId) : [];
-
-  const [selectedProblem, setSelectedProblem] = useState(() => {
-    if (isCustomMode) return null;
-    if (initialProblem && initialProblem.topicId === topicId) return initialProblem;
-    return topicProblems[0] || null;
-  });
-
-  // Custom problem form fields
-  const [customTitle, setCustomTitle] = useState('A + B Sum');
-  const [customStatement, setCustomStatement] = useState(
-    'Given two integers A and B, compute and print their sum (A + B).'
-  );
+  const topicMeta = getMainTopicById(topicId) || getMainTopicById('other-problems');
+  const [questionInput, setQuestionInput] = useState('');
+  const [attemptInput, setAttemptInput] = useState('');
+  const [showPracticeBank, setShowPracticeBank] = useState(false);
 
   const [session, setSession] = useState(() =>
-    createInitialUniversalSession(
-      isCustomMode
-        ? { id: 'custom', title: customTitle, statement: customStatement, tutorStyle: 'general' }
-        : selectedProblem
-    )
+    createInitialUniversalSession({
+      id: 'custom',
+      topicId,
+      title: topicMeta.name,
+      statement: '',
+      tutorStyle: topicMeta.tutorStyle,
+    })
   );
-  const [attemptInput, setAttemptInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState(null);
-  const autoStartKeyRef = useRef('');
+
   const activeRequestIdRef = useRef(0);
+  const loggedSessionKeyRef = useRef('');
   const bottomRef = useRef(null);
 
-  // Sync when switching topics or picking a problem from Dashboard
+  // Reset workspace when switching topics, or auto-launch if jumped from Dashboard
   useEffect(() => {
-    if (isCustomMode) {
-      setSelectedProblem(null);
-      setSession(
-        createInitialUniversalSession({
-          id: 'custom',
-          title: customTitle || 'Custom Programming Problem',
-          statement: customStatement,
-          tutorStyle: 'general',
-        })
-      );
-      setAttemptInput('');
-      setErrorInfo(null);
-      autoStartKeyRef.current = '';
+    setErrorInfo(null);
+    setAttemptInput('');
+    loggedSessionKeyRef.current = '';
+
+    if (initialCuratedProblem) {
+      const probObj = {
+        ...initialCuratedProblem,
+        topicId,
+      };
+      const fresh = createInitialUniversalSession(probObj);
+      setQuestionInput(probObj.statement);
+      setSession(fresh);
+      onClearInitialLaunch?.();
+      startQuestion(probObj.statement, probObj, fresh);
       return;
     }
 
-    const nextProb =
-      initialProblem && initialProblem.topicId === topicId
-        ? initialProblem
-        : topicProblems[0] || null;
-    setSelectedProblem(nextProb);
-    setAttemptInput('');
-    setErrorInfo(null);
-    if (nextProb) {
-      const key = `${topicId}:${nextProb.id}`;
-      if (autoStartKeyRef.current === key) return;
-      autoStartKeyRef.current = key;
-      const fresh = createInitialUniversalSession(nextProb);
+    if (initialPromptText) {
+      const probObj = {
+        id: 'custom',
+        topicId,
+        title: `${topicMeta.name} Question`,
+        statement: initialPromptText,
+        tutorStyle: topicMeta.tutorStyle,
+      };
+      const fresh = createInitialUniversalSession(probObj);
+      setQuestionInput(initialPromptText);
       setSession(fresh);
-      startProblemSession(nextProb, fresh);
+      onClearInitialLaunch?.();
+      startQuestion(initialPromptText, probObj, fresh);
+      return;
     }
+
+    setQuestionInput('');
+    setSession(
+      createInitialUniversalSession({
+        id: 'custom',
+        topicId,
+        title: topicMeta.name,
+        statement: '',
+        tutorStyle: topicMeta.tutorStyle,
+      })
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topicId, initialProblem?.id]);
+  }, [topicId, initialPromptText, initialCuratedProblem?.id]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -122,7 +117,7 @@ export function UniversalTutorView({
         body: JSON.stringify({
           action,
           message,
-          problemId: problemObj?.id !== 'custom' ? problemObj?.id : undefined,
+          problemId: problemObj?.id && problemObj.id !== 'custom' ? problemObj.id : undefined,
           problem: problemObj,
           session: currentSession,
         }),
@@ -141,12 +136,29 @@ export function UniversalTutorView({
         return;
       }
 
-      setSession(payload.session);
+      const nextSess = payload.session;
+      setSession(nextSess);
+
       if (action === 'attempt') {
         setAttemptInput('');
       }
-      if (payload.session.solved && problemObj?.id && problemObj.id !== 'custom') {
-        onMarkCompleted(problemObj.id);
+
+      if (nextSess.solved && problemObj?.id && problemObj.id !== 'custom') {
+        onMarkCompleted?.(problemObj.id);
+      }
+
+      if (nextSess.solved || nextSess.solutionRevealed) {
+        const key = `${topicId}:${nextSess.problemStatement}:${nextSess.solved ? 'solved' : 'revealed'}`;
+        if (loggedSessionKeyRef.current !== key) {
+          loggedSessionKeyRef.current = key;
+          onRecordHistory?.({
+            topicId,
+            question: nextSess.problemStatement || nextSess.problemTitle,
+            outcome: nextSess.solved ? 'Solved' : 'Solution Shown',
+            attempts: nextSess.attemptsUsed,
+            hints: nextSess.hintsGiven,
+          });
+        }
       }
     } catch {
       if (reqId !== activeRequestIdRef.current) return;
@@ -161,273 +173,253 @@ export function UniversalTutorView({
     }
   };
 
-  const startProblemSession = (problemObj, freshSession) => {
+  const startQuestion = (rawText, overrideProblem = null, overrideSession = null) => {
+    const text = (rawText || '').trim();
+    if (!text) return;
+
+    const probObj = overrideProblem || {
+      id: 'custom',
+      topicId,
+      title: `${topicMeta.name}: ${text.slice(0, 56)}`,
+      statement: text,
+      tutorStyle: topicMeta.tutorStyle,
+    };
+
+    const fresh = overrideSession || createInitialUniversalSession(probObj);
+    loggedSessionKeyRef.current = '';
+    setSession(fresh);
+    setAttemptInput('');
     callUniversalApi({
       action: 'start',
-      message: problemObj.statement,
-      problemObj,
-      currentSession: freshSession,
+      message: text,
+      problemObj: probObj,
+      currentSession: fresh,
     });
   };
 
-  const handleSelectProblemInTopic = (prob) => {
-    setSelectedProblem(prob);
-    setAttemptInput('');
-    setErrorInfo(null);
-    const fresh = createInitialUniversalSession(prob);
-    setSession(fresh);
-    startProblemSession(prob, fresh);
-  };
-
-  const handleLaunchCustom = (e) => {
+  const handlePromptSubmit = (e) => {
     e?.preventDefault();
-    const probObj = {
-      id: 'custom',
-      title: customTitle.trim() || 'Custom Programming Problem',
-      statement: customStatement.trim(),
-      tutorStyle: 'general',
-    };
-    const fresh = createInitialUniversalSession(probObj);
-    setSession(fresh);
-    setAttemptInput('');
-    startProblemSession(probObj, fresh);
+    startQuestion(questionInput);
   };
-
-  const activeProblemObj = isCustomMode
-    ? {
-        id: 'custom',
-        title: session.problemTitle || customTitle,
-        statement: session.problemStatement || customStatement,
-        tutorStyle: 'general',
-      }
-    : selectedProblem;
 
   const handleSubmitAttempt = () => {
-    if (!session.started && isCustomMode) {
-      handleLaunchCustom();
-      return;
-    }
+    if (!session.started || isLoading) return;
     callUniversalApi({
       action: 'attempt',
       message: attemptInput,
-      problemObj: activeProblemObj,
+      problemObj: {
+        id: session.problemId,
+        topicId,
+        title: session.problemTitle,
+        statement: session.problemStatement,
+        tutorStyle: session.tutorStyle,
+      },
       currentSession: session,
     });
   };
 
-  const handleRevealSolution = () => {
+  const handleShowFullSolution = () => {
+    if (!session.started || isLoading) return;
     callUniversalApi({
       action: 'reveal_solution',
       message: '',
-      problemObj: activeProblemObj,
+      problemObj: {
+        id: session.problemId,
+        topicId,
+        title: session.problemTitle,
+        statement: session.problemStatement,
+        tutorStyle: session.tutorStyle,
+      },
       currentSession: session,
     });
   };
 
-  const handleResetSession = () => {
-    if (!activeProblemObj) return;
-    const fresh = createInitialUniversalSession(activeProblemObj);
-    setSession(fresh);
+  const handleNewQuestion = () => {
+    activeRequestIdRef.current += 1;
+    loggedSessionKeyRef.current = '';
+    setQuestionInput('');
     setAttemptInput('');
     setErrorInfo(null);
-    startProblemSession(activeProblemObj, fresh);
+    setIsLoading(false);
+    setSession(
+      createInitialUniversalSession({
+        id: 'custom',
+        topicId,
+        title: topicMeta.name,
+        statement: '',
+        tutorStyle: topicMeta.tutorStyle,
+      })
+    );
   };
 
-  const currentStep = session.solutionRevealed || session.solved
-    ? 4
-    : session.attemptsUsed > 0
-      ? 3
-      : session.started
-        ? 2
-        : 1;
+  const currentStep =
+    session.solutionRevealed || session.solved
+      ? 4
+      : session.attemptsUsed > 0
+        ? 3
+        : session.started
+          ? 2
+          : 1;
 
   return (
     <div className="space-y-6 animate-fade-slide-up">
-      {/* Topic Header & Problem Picker Strip */}
-      {!isCustomMode && topic ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-emerald-400">
-                {topic.commandTag}
-              </span>
-              <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                {topic.name}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                {topic.description}
-              </p>
-            </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {topicProblems.length} Problems
-            </span>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {topicProblems.map((prob, index) => {
-              const isSelected = selectedProblem?.id === prob.id;
-              const isDone = completedIds.includes(prob.id);
-              return (
-                <button
-                  key={prob.id}
-                  type="button"
-                  onClick={() => handleSelectProblemInTopic(prob)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                    isSelected
-                      ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-600'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="font-mono opacity-75">{index + 1}.</span>
-                  <span>{prob.title}</span>
-                  {isDone && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ) : (
-        /* Custom Problem Input Card */
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Modern Prompt Input Bar (KamandPrompt-inspired) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-colors dark:border-slate-800 dark:bg-[#111827]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
             <div className="flex items-center gap-2">
-              <Terminal className="h-5 w-5 text-indigo-600 dark:text-emerald-400" />
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Universal Custom Problem Tutor
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Enter any programming problem (math, loops, strings, recursion, DSA) for hint-first tutoring.
-                </p>
-              </div>
+              <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-700 dark:bg-emerald-500/15 dark:text-emerald-400">
+                {topicMeta.commandTag}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                HINT-FIRST MODE
+              </span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {SAMPLE_CUSTOM_PROBLEMS.map((sample) => (
-                <button
-                  key={sample.title}
-                  type="button"
-                  onClick={() => {
-                    setCustomTitle(sample.title);
-                    setCustomStatement(sample.statement);
-                  }}
-                  className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                >
-                  {sample.title}
-                </button>
-              ))}
-            </div>
+            <h2 className="mt-1.5 text-lg font-bold text-slate-900 dark:text-white">
+              {topicMeta.name}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+              {topicMeta.description}
+            </p>
           </div>
 
-          <form onSubmit={handleLaunchCustom} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-4">
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Problem Title
-              </label>
+          {session.started && (
+            <button
+              type="button"
+              onClick={handleNewQuestion}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              New Question
+            </button>
+          )}
+        </div>
+
+        {/* Natural-Language Question Prompt Bar */}
+        <form onSubmit={handlePromptSubmit} className="mt-4">
+          <label
+            htmlFor="topic-question-input"
+            className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+          >
+            Ask a natural-language {topicMeta.name.toLowerCase()} question or problem
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1">
+              <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 font-mono text-sm font-bold text-indigo-600 dark:text-emerald-400">
+                $
+              </span>
               <input
+                id="topic-question-input"
                 type="text"
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="e.g., A + B Sum"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                value={questionInput}
+                onChange={(e) => setQuestionInput(e.target.value)}
+                placeholder={topicMeta.placeholder}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2.5 pr-3.5 pl-8 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-500 dark:focus:ring-emerald-500/20"
               />
             </div>
-            <div className="sm:col-span-8">
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Problem Statement
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={customStatement}
-                  onChange={(e) => setCustomStatement(e.target.value)}
-                  placeholder="Describe the programming problem..."
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={isLoading || !customStatement.trim()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Start Tutor
-                </button>
-              </div>
-            </div>
-          </form>
-        </section>
-      )}
+            <button
+              type="submit"
+              disabled={isLoading || !questionInput.trim()}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Get First Hint
+            </button>
+          </div>
+        </form>
 
-      {/* Two-Column Workspace */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* Left Column: Problem Details + Dynamic Checkpoints */}
-        <div className="space-y-6 lg:col-span-5">
-          {activeProblemObj && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-emerald-400">
-                  Problem Card
-                </span>
-                {activeProblemObj.difficulty && (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    {activeProblemObj.difficulty}
-                  </span>
-                )}
-              </div>
+        {/* Quick Example Chips */}
+        {topicMeta.examples.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Try:
+            </span>
+            {topicMeta.examples.map((example) => (
+              <button
+                key={example}
+                type="button"
+                disabled={isLoading}
+                onClick={() => {
+                  setQuestionInput(example);
+                  startQuestion(example);
+                }}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-500/50 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
+              >
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
 
-              <h3 className="mt-1.5 text-base font-bold text-slate-900 dark:text-white">
-                {activeProblemObj.title}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                {activeProblemObj.statement}
-              </p>
-
-              {Array.isArray(activeProblemObj.examples) && activeProblemObj.examples.length > 0 && (
-                <div className="mt-4 space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Examples
-                  </p>
-                  {activeProblemObj.examples.map((ex, i) => (
-                    <div
-                      key={i}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs dark:border-slate-800 dark:bg-slate-900/70"
-                    >
-                      <div className="text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold text-slate-500">Input:</span> {ex.input}
-                      </div>
-                      <div className="mt-1 text-emerald-700 dark:text-emerald-400">
-                        <span className="font-semibold text-slate-500 dark:text-slate-400">
-                          Output:
-                        </span>{' '}
-                        {ex.output}
-                      </div>
-                      {ex.explanation && (
-                        <p className="mt-1 font-sans text-slate-600 dark:text-slate-400">
-                          {ex.explanation}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
+        {/* Optional Curated CS Problem Picker inside Other Problems */}
+        {topicId === 'other-problems' && (
+          <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setShowPracticeBank((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-emerald-400 dark:hover:text-emerald-300"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              <span>Browse Curated CS &amp; Programming Problems ({PROBLEMS.length})</span>
+              {showPracticeBank ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
+            </button>
 
-              {Array.isArray(activeProblemObj.constraints) &&
-                activeProblemObj.constraints.length > 0 && (
-                  <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Constraints & Notes
-                    </p>
-                    <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      {activeProblemObj.constraints.map((c) => (
-                        <li key={c} className="flex items-start gap-2">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400 dark:bg-emerald-400" />
-                          <span>{c}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-            </section>
-          )}
+            {showPracticeBank && (
+              <div className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {PROBLEMS.map((prob) => {
+                  const sub = TOPICS.find((t) => t.id === prob.topicId);
+                  return (
+                    <button
+                      key={prob.id}
+                      type="button"
+                      onClick={() => {
+                        const probObj = { ...prob, topicId: 'other-problems' };
+                        setQuestionInput(prob.statement);
+                        setShowPracticeBank(false);
+                        startQuestion(
+                          prob.statement,
+                          probObj,
+                          createInitialUniversalSession(probObj)
+                        );
+                      }}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-left transition hover:border-indigo-300 hover:bg-white dark:border-slate-800 dark:bg-slate-900 dark:hover:border-emerald-500/50"
+                    >
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {sub?.name} · {prob.difficulty}
+                      </span>
+                      <p className="mt-0.5 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        {prob.title}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Main Two-Column Tutor Layout */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Left: Active Question Summary & Adaptive Evidence Trace */}
+        <div className="space-y-6 lg:col-span-5">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-emerald-400">
+              Active Question
+            </p>
+            <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
+              {session.started ? session.problemTitle : `Ready for ${topicMeta.name}`}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              {session.started
+                ? session.problemStatement
+                : 'Enter any question in the prompt bar above (or click a starter example) to receive your first guided hint.'}
+            </p>
+          </section>
 
           <LearningTracePanel
             checkpoints={session.checkpoints}
@@ -436,16 +428,16 @@ export function UniversalTutorView({
           />
         </div>
 
-        {/* Right Column: Hint-First Conversation & Step-4 Worked Solution */}
+        {/* Right: Hint-First Interactive Conversation & Solution */}
         <div className="space-y-6 lg:col-span-7">
           <section className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#111827]">
-            {/* 4-Step Hint-First Progress Bar */}
+            {/* Progress Header */}
             <div className="border-b border-slate-100 p-4 dark:border-slate-800">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Bot className="h-4.5 w-4.5 text-indigo-600 dark:text-emerald-400" />
                   <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Hint-First AI Tutor
+                    Step-by-Step Hint Tutor
                   </span>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-xs">
@@ -455,23 +447,14 @@ export function UniversalTutorView({
                   <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
                     Hints: {session.hintsGiven}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleResetSession}
-                    disabled={isLoading}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset
-                  </button>
                 </div>
               </div>
 
               <div className="mt-3 grid grid-cols-4 gap-1.5 text-[11px] font-medium">
                 {[
-                  { n: 1, label: '1. Understand' },
-                  { n: 2, label: '2. Attempt' },
-                  { n: 3, label: '3. Hint/Eval' },
+                  { n: 1, label: '1. Ask' },
+                  { n: 2, label: '2. Hint 1' },
+                  { n: 3, label: '3. Guess & Hint' },
                   { n: 4, label: '4. Solution' },
                 ].map((s) => (
                   <div
@@ -489,12 +472,14 @@ export function UniversalTutorView({
             </div>
 
             {/* Messages */}
-            <div className="max-h-[420px] min-h-[220px] space-y-3.5 overflow-y-auto p-5">
+            <div className="max-h-[420px] min-h-[240px] space-y-3.5 overflow-y-auto p-5">
               {session.messages.length === 0 && !isLoading && (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300">
-                  {isCustomMode
-                    ? 'Click "Start Tutor" above to analyze your custom problem and get Hint 1.'
-                    : 'Initializing Step 1 (Problem breakdown + Hint 1)...'}
+                  Type a question like{' '}
+                  <span className="font-mono font-semibold text-slate-900 dark:text-emerald-300">
+                    {topicMeta.examples[0] || 'What is 2+2?'}
+                  </span>{' '}
+                  in the prompt bar above and click <strong>Get First Hint</strong>. The AI will guide you step by step without spoiling the answer.
                 </div>
               )}
 
@@ -505,7 +490,13 @@ export function UniversalTutorView({
                       <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-slate-900 px-4 py-3 text-sm text-white dark:bg-indigo-600">
                         <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-300">
                           <User className="h-3 w-3" />
-                          <span>Your Attempt</span>
+                          <span>
+                            {msg.kind === 'question'
+                              ? 'Your Question'
+                              : msg.kind === 'reveal_solution'
+                                ? 'Requested Solution'
+                                : `Your Attempt #${msg.attemptNumber || ''}`}
+                          </span>
                         </div>
                         <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
                       </div>
@@ -515,12 +506,31 @@ export function UniversalTutorView({
 
                 const badge =
                   msg.kind === 'correct'
-                    ? { label: 'Correct!', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300', Icon: CheckCircle2 }
+                    ? {
+                        label: 'Correct!',
+                        cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300',
+                        Icon: CheckCircle2,
+                      }
                     : msg.kind === 'redirect'
-                      ? { label: 'Redirect', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300', Icon: ShieldAlert }
+                      ? {
+                          label: 'Redirect',
+                          cls: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300',
+                          Icon: ShieldAlert,
+                        }
                       : msg.kind === 'solution'
-                        ? { label: 'Solution Revealed', cls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300', Icon: Eye }
-                        : { label: msg.kind === 'intro_hint' ? 'Step 1 · Understand & Hint 1' : `Feedback & Hint ${msg.hintNumber || ''}`, cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300', Icon: Lightbulb };
+                        ? {
+                            label: 'Full Solution',
+                            cls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300',
+                            Icon: Eye,
+                          }
+                        : {
+                            label:
+                              msg.kind === 'intro_hint'
+                                ? 'Problem Breakdown & Hint 1'
+                                : `Feedback & Hint ${msg.hintNumber || ''}`,
+                            cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300',
+                            Icon: Lightbulb,
+                          };
 
                 const Icon = badge.Icon;
 
@@ -568,19 +578,25 @@ export function UniversalTutorView({
               <div ref={bottomRef} />
             </div>
 
-            {/* Input Footer */}
+            {/* Attempt Input Footer */}
             <div className="rounded-b-2xl border-t border-slate-100 bg-slate-50/50 p-5 dark:border-slate-800 dark:bg-slate-900/40">
               <label
                 htmlFor="universal-attempt"
                 className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                <span>Your Attempt (reasoning, trace, pseudocode, or code)</span>
-                <span className="font-normal text-slate-400">Any language welcome</span>
+                <span>Your Answer, Guess, or Solution</span>
+                <span className="font-normal text-slate-400">
+                  {session.solutionRevealed
+                    ? 'Completed'
+                    : session.started
+                      ? 'Ctrl/Cmd + Enter to submit'
+                      : 'Start a question above first'}
+                </span>
               </label>
 
               <textarea
                 id="universal-attempt"
-                rows={4}
+                rows={3}
                 value={attemptInput}
                 onChange={(e) => setAttemptInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -589,11 +605,13 @@ export function UniversalTutorView({
                     handleSubmitAttempt();
                   }
                 }}
-                disabled={isLoading || session.solutionRevealed}
+                disabled={isLoading || !session.started || session.solutionRevealed}
                 placeholder={
                   session.solutionRevealed
-                    ? 'Complete solution shown below. Click Reset or select another problem.'
-                    : 'Explain your logic or paste code here...'
+                    ? 'Solution shown below. Click "New Question" above to try another!'
+                    : session.started
+                      ? 'Type your answer or reasoning here (e.g., "4", "15", or code)...'
+                      : 'Enter a question in the prompt bar above first.'
                 }
                 className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-500 dark:disabled:bg-slate-900"
               />
@@ -601,45 +619,34 @@ export function UniversalTutorView({
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
                 <button
                   type="button"
-                  onClick={handleRevealSolution}
-                  disabled={isLoading || session.attemptsUsed < 1 || session.solutionRevealed}
-                  title={
-                    session.attemptsUsed < 1
-                      ? 'Submit at least 1 attempt first (Hint-First Learning)'
-                      : 'Reveal complete solution and explanation'
-                  }
+                  onClick={handleShowFullSolution}
+                  disabled={isLoading || !session.started || session.solutionRevealed}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
-                  {session.attemptsUsed < 1 ? (
-                    <Lock className="h-3.5 w-3.5 text-slate-400" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5 text-indigo-500 dark:text-emerald-400" />
-                  )}
-                  {session.attemptsUsed < 1
-                    ? 'Attempt First to Unlock Solution'
-                    : 'Reveal Complete Solution'}
+                  <Eye className="h-3.5 w-3.5 text-indigo-500 dark:text-emerald-400" />
+                  Show Full Solution
                 </button>
 
                 <button
                   type="button"
                   onClick={handleSubmitAttempt}
-                  disabled={isLoading || session.solutionRevealed}
+                  disabled={isLoading || !session.started || session.solutionRevealed}
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                 >
                   <Send className="h-4 w-4" />
-                  Submit Attempt
+                  Submit Answer
                 </button>
               </div>
             </div>
           </section>
 
-          {/* Step 4: Worked Solution Card */}
+          {/* Complete Solution Card */}
           {session.workedSolution && (
             <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 shadow-sm animate-fade-slide-up dark:border-emerald-500/30 dark:bg-[#111827]">
               <div className="flex items-center gap-2">
                 <Code2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Complete Solution & Explanation
+                  Complete Solution &amp; Explanation
                 </h3>
               </div>
 

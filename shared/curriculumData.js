@@ -1,5 +1,109 @@
 export const DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'];
 
+/**
+ * Primary Topic Tabs requested for the main PromptWar navigation & dashboard.
+ */
+export const MAIN_TOPICS = [
+  {
+    id: 'binary-search',
+    name: 'Binary Search',
+    commandTag: './trace --binary-search',
+    featured: true,
+    badge: 'PRIMARY',
+    tutorStyle: 'binary_search',
+    description:
+      'Flagship interactive Binary Search tracing challenge with progressive hints, 3-turn assessment, and 5 evidence-based checkpoints.',
+    placeholder: '',
+    examples: [],
+  },
+  {
+    id: 'addition',
+    name: 'Addition',
+    commandTag: './math --op=add',
+    featured: false,
+    badge: 'MATH',
+    tutorStyle: 'arithmetic_addition',
+    description:
+      'Practice adding two or more numbers, variables, or word problems with step-by-step hints.',
+    placeholder: 'e.g., "Add 2+2" or "What is the sum of 15 and 25?" or "If a = 5 and b = 10, calculate a+b."',
+    examples: [
+      'Add 2+2',
+      'What is the sum of 15 and 25?',
+      'Add 10, 20 and 30.',
+      'If a = 5 and b = 10, calculate a+b.',
+    ],
+  },
+  {
+    id: 'subtraction',
+    name: 'Subtraction',
+    commandTag: './math --op=sub',
+    featured: false,
+    badge: 'MATH',
+    tutorStyle: 'arithmetic_subtraction',
+    description:
+      'Master difference calculations, operand ordering, and signed subtraction through guided hints.',
+    placeholder: 'e.g., "Subtract 5 from 20." or "What is 100-45?"',
+    examples: [
+      'Subtract 5 from 20.',
+      'What is 100-45?',
+      'If x = 42 and y = 17, find x - y.',
+      'What is 12 - 20?',
+    ],
+  },
+  {
+    id: 'multiplication',
+    name: 'Multiplication',
+    commandTag: './math --op=mul',
+    featured: false,
+    badge: 'MATH',
+    tutorStyle: 'arithmetic_multiplication',
+    description:
+      'Build intuition for products, repeated addition, grouping, and multi-digit multiplication.',
+    placeholder: 'e.g., "Multiply 5 and 10." or "Calculate 12*8."',
+    examples: [
+      'Multiply 5 and 10.',
+      'Calculate 12*8.',
+      'What is 7 times 9?',
+      'If a = 6 and b = -4, compute a * b.',
+    ],
+  },
+  {
+    id: 'division',
+    name: 'Division',
+    commandTag: './math --op=div',
+    featured: false,
+    badge: 'MATH',
+    tutorStyle: 'arithmetic_division',
+    description:
+      'Learn equal grouping, quotients, remainders, and division by zero safeguards.',
+    placeholder: 'e.g., "Divide 100 by 5." or "What is 50/2?"',
+    examples: [
+      'Divide 100 by 5.',
+      'What is 50/2?',
+      'What is the quotient and remainder when 29 is divided by 4?',
+      'Split 144 equally among 12 groups.',
+    ],
+  },
+  {
+    id: 'other-problems',
+    name: 'Other Problems',
+    commandTag: './solve --universal',
+    featured: false,
+    badge: 'UNIVERSAL',
+    tutorStyle: 'general',
+    description:
+      'Enter any programming, algorithms, data structures, algebra, or logical reasoning problem for hint-first tutoring.',
+    placeholder:
+      'e.g., "Write a loop to find factorial of 5" or "Check if a string is a palindrome" or "Solve 2x + 6 = 14"',
+    examples: [
+      'Write a loop to compute the factorial of 5.',
+      'Check whether "racecar" is a palindrome using two pointers.',
+      'Trace Bubble Sort on [5, 1, 4, 2].',
+      'Solve for x: 2x + 6 = 14.',
+    ],
+  },
+];
+
 export const TOPICS = [
   {
     id: 'binary-search',
@@ -557,6 +661,10 @@ export const PROBLEMS = [
     concepts: ['BST invariant (left < root < right)', 'Tree insertion path', 'Search termination at null'],
   },
 ];
+
+export function getMainTopicById(topicId) {
+  return MAIN_TOPICS.find((t) => t.id === topicId) || null;
+}
 
 export function getTopicById(topicId) {
   return TOPICS.find((t) => t.id === topicId) || null;

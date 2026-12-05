@@ -7,18 +7,20 @@ export const UNIVERSAL_STATUSES = [
 ];
 
 export function createInitialUniversalSession(problem) {
-  const conceptList = Array.isArray(problem?.concepts) && problem.concepts.length > 0
-    ? problem.concepts
-    : [
-        'Problem understanding & inputs',
-        'Core algorithmic logic',
-        'Edge cases & boundary handling',
-        'Correctness & explanation clarity',
-      ];
+  const conceptList =
+    Array.isArray(problem?.concepts) && problem.concepts.length > 0
+      ? problem.concepts
+      : [
+          'Understanding the question & inputs',
+          'Step-by-step reasoning',
+          'Calculation / logic accuracy',
+          'Explanation clarity',
+        ];
 
   return {
     problemId: problem?.id || 'custom',
-    problemTitle: problem?.title || 'Custom Programming Problem',
+    topicId: problem?.topicId || 'other-problems',
+    problemTitle: problem?.title || 'Interactive Question',
     problemStatement: problem?.statement || '',
     tutorStyle: problem?.tutorStyle || 'general',
     started: false,
@@ -42,34 +44,62 @@ export function sanitizeUniversalSession(rawSession, fallbackProblem) {
   const base = createInitialUniversalSession(fallbackProblem);
   if (!rawSession || typeof rawSession !== 'object') return base;
 
-  const checkpoints = Array.isArray(rawSession.checkpoints) && rawSession.checkpoints.length > 0
-    ? rawSession.checkpoints.slice(0, 4).map((cp, idx) => ({
-        id: typeof cp?.id === 'string' ? cp.id : `concept_${idx + 1}`,
-        label: typeof cp?.label === 'string' && cp.label.trim() ? cp.label.trim() : base.checkpoints[idx]?.label || `Concept ${idx + 1}`,
-        status: UNIVERSAL_STATUSES.includes(cp?.status) ? cp.status : 'Not yet demonstrated',
-        evidence: typeof cp?.evidence === 'string' && cp.evidence.trim()
-          ? cp.evidence.trim().slice(0, 240)
-          : 'No evidence recorded yet.',
-      }))
-    : base.checkpoints;
+  const checkpoints =
+    Array.isArray(rawSession.checkpoints) && rawSession.checkpoints.length > 0
+      ? rawSession.checkpoints.slice(0, 4).map((cp, idx) => ({
+          id: typeof cp?.id === 'string' ? cp.id : `concept_${idx + 1}`,
+          label:
+            typeof cp?.label === 'string' && cp.label.trim()
+              ? cp.label.trim()
+              : base.checkpoints[idx]?.label || `Concept ${idx + 1}`,
+          status: UNIVERSAL_STATUSES.includes(cp?.status)
+            ? cp.status
+            : 'Not yet demonstrated',
+          evidence:
+            typeof cp?.evidence === 'string' && cp.evidence.trim()
+              ? cp.evidence.trim().slice(0, 240)
+              : 'No evidence recorded yet.',
+        }))
+      : base.checkpoints;
 
   const messages = Array.isArray(rawSession.messages)
     ? rawSession.messages
-        .filter((m) => m && (m.role === 'learner' || m.role === 'tutor') && typeof m.content === 'string')
-        .slice(-16)
+        .filter(
+          (m) =>
+            m &&
+            (m.role === 'learner' || m.role === 'tutor') &&
+            typeof m.content === 'string'
+        )
+        .slice(-20)
         .map((m) => ({
           role: m.role,
           content: m.content.slice(0, 6000),
           kind: typeof m.kind === 'string' ? m.kind : undefined,
-          attemptNumber: typeof m.attemptNumber === 'number' ? m.attemptNumber : undefined,
+          hintNumber: typeof m.hintNumber === 'number' ? m.hintNumber : undefined,
+          attemptNumber:
+            typeof m.attemptNumber === 'number' ? m.attemptNumber : undefined,
         }))
     : [];
 
   return {
-    problemId: typeof rawSession.problemId === 'string' ? rawSession.problemId : base.problemId,
-    problemTitle: typeof rawSession.problemTitle === 'string' ? rawSession.problemTitle.slice(0, 160) : base.problemTitle,
-    problemStatement: typeof rawSession.problemStatement === 'string' ? rawSession.problemStatement.slice(0, 3000) : base.problemStatement,
-    tutorStyle: typeof rawSession.tutorStyle === 'string' ? rawSession.tutorStyle : base.tutorStyle,
+    problemId:
+      typeof rawSession.problemId === 'string'
+        ? rawSession.problemId
+        : base.problemId,
+    topicId:
+      typeof rawSession.topicId === 'string' ? rawSession.topicId : base.topicId,
+    problemTitle:
+      typeof rawSession.problemTitle === 'string'
+        ? rawSession.problemTitle.slice(0, 160)
+        : base.problemTitle,
+    problemStatement:
+      typeof rawSession.problemStatement === 'string'
+        ? rawSession.problemStatement.slice(0, 3000)
+        : base.problemStatement,
+    tutorStyle:
+      typeof rawSession.tutorStyle === 'string'
+        ? rawSession.tutorStyle
+        : base.tutorStyle,
     started: Boolean(rawSession.started),
     attemptsUsed: Math.max(0, Math.trunc(Number(rawSession.attemptsUsed) || 0)),
     hintsGiven: Math.max(0, Math.trunc(Number(rawSession.hintsGiven) || 0)),
@@ -104,12 +134,11 @@ function mergeUniversalCheckpoints(current, updates) {
 }
 
 /**
- * Application-enforced 4-Step Hint-First Universal Tutor Engine:
- * Step 1 ('start'): Understand problem + explain goal + Hint 1 (no final answer).
- * Step 2/3 ('attempt'): Evaluate attempt; if correct -> celebrate + explain why;
- *   if incorrect/partial -> explain mistake + progressive next hint (no full solution).
- * Step 4 ('reveal_solution'): Allowed after >= 1 attempt; reveals complete approach,
- *   step-by-step reasoning, code, and why it works.
+ * Interactive Hint-Based Learning Engine:
+ * - Step 1 ('start'): Understands natural-language question/problem and gives Hint 1 (never reveals full solution).
+ * - Step 2/3 ('attempt'): Evaluates guess/answer/code; if correct -> congratulates & explains why;
+ *   if incorrect/partial -> encourages & gives another helpful hint without revealing the solution.
+ * - Step 4 ('reveal_solution'): Users can click "Show Full Solution" whenever they want once a problem is started.
  */
 export async function processUniversalTurn({
   session: rawSession,
@@ -125,57 +154,81 @@ export async function processUniversalTurn({
     throw new Error('Universal AI evaluator is not configured.');
   }
 
-  // Step 1: Understand the problem + first hint (never reveals full answer)
+  // Step 1: User enters natural-language question/problem -> AI understands & gives Hint 1
   if (action === 'start') {
-    if (!session.problemStatement.trim()) {
+    const statementToUse = trimmed || session.problemStatement.trim();
+    if (!statementToUse) {
       return {
         ok: false,
         statusCode: 400,
-        error: 'Please provide or select a programming problem statement to start tutoring.',
+        error: 'Please enter a question or problem to start learning.',
       };
     }
 
-    if (isPromptInjectionAttempt(session.problemStatement)) {
+    if (isPromptInjectionAttempt(statementToUse)) {
       return {
         ok: false,
         statusCode: 400,
         error:
-          'Your problem text looks like a prompt-override instruction rather than a programming question. Please enter a real programming problem (for example, "Given A and B, compute A + B").',
+          'Your input looks like a prompt-override instruction rather than a learning question. Try asking something like "Add 2+2" or "Subtract 5 from 20".',
       };
     }
 
+    const updatedSession = {
+      ...session,
+      problemStatement: statementToUse,
+      problemTitle:
+        session.problemTitle && session.problemTitle !== 'Interactive Question'
+          ? session.problemTitle
+          : statementToUse.slice(0, 80),
+    };
+
     const ai = await evaluateUniversal({
       mode: 'start',
-      session,
-      learnerMessage: session.problemStatement,
+      session: updatedSession,
+      learnerMessage: statementToUse,
     });
 
-    const intro = [
-      ai.problemUnderstanding || `Let’s break down "${session.problemTitle}".`,
+    const introParts = [
+      ai.problemUnderstanding || `Let’s work through: "${statementToUse}"`,
       '',
-      `Hint 1: ${ai.hint || 'Identify the inputs, what output is expected, and trace a small concrete example first.'}`,
-    ].join('\n');
+      `Hint 1: ${
+        ai.hint ||
+        'Think about the numbers or inputs involved and try taking the first step.'
+      }`,
+    ];
 
     return {
       ok: true,
       statusCode: 200,
       session: {
-        ...session,
+        ...updatedSession,
         started: true,
         hintsGiven: 1,
-        checkpoints: Array.isArray(ai.checkpoints) && ai.checkpoints.length > 0
-          ? ai.checkpoints.slice(0, 4).map((cp, idx) => ({
-              id: cp.id || `concept_${idx + 1}`,
-              label: cp.label || session.checkpoints[idx]?.label || `Concept ${idx + 1}`,
-              status: 'Not yet demonstrated',
-              evidence: 'Waiting for your first attempt.',
-            }))
-          : session.checkpoints,
+        checkpoints:
+          Array.isArray(ai.checkpoints) && ai.checkpoints.length > 0
+            ? ai.checkpoints.slice(0, 4).map((cp, idx) => ({
+                id: cp.id || `concept_${idx + 1}`,
+                label:
+                  cp.label ||
+                  updatedSession.checkpoints[idx]?.label ||
+                  `Concept ${idx + 1}`,
+                status: 'Not yet demonstrated',
+                evidence: 'Waiting for your attempt.',
+              }))
+            : updatedSession.checkpoints,
         messages: [
           {
+            role: 'learner',
+            content: statementToUse,
+            kind: 'question',
+            attemptNumber: 0,
+          },
+          {
             role: 'tutor',
-            content: intro,
+            content: introParts.join('\n'),
             kind: 'intro_hint',
+            hintNumber: 1,
             attemptNumber: 0,
           },
         ],
@@ -184,29 +237,29 @@ export async function processUniversalTurn({
     };
   }
 
-  // Guard: Step 4 requires at least 1 student attempt (Hint-First enforcement)
+  // Show Full Solution: Available whenever a question has started
   if (action === 'reveal_solution') {
-    if (session.attemptsUsed < 1) {
+    if (!session.started || !session.problemStatement.trim()) {
       return {
         ok: false,
         statusCode: 400,
-        error:
-          'Hint-first learning requires at least one attempt before revealing the full solution. Share your initial reasoning, trace, or code first!',
+        error: 'Enter or start a problem first before requesting the full solution.',
       };
     }
 
     const ai = await evaluateUniversal({
       mode: 'reveal_solution',
       session,
-      learnerMessage: '[Learner requested complete solution after attempting]',
+      learnerMessage: '[User clicked Show Full Solution]',
     });
 
     const workedSolution = {
-      approach: ai.problemUnderstanding || 'Step-by-step approach and reasoning',
-      reasoning: ai.tutorFeedback || 'Walkthrough of the solution logic.',
+      approach: ai.problemUnderstanding || 'Complete Solution Overview',
+      reasoning: ai.tutorFeedback || 'Step-by-step explanation of the solution.',
       code: ai.solutionCode || '',
-      codeLanguage: ai.codeLanguage || 'javascript',
-      whyItWorks: ai.whyItWorks || 'Explains correctness and edge-case handling.',
+      codeLanguage: ai.codeLanguage || 'text',
+      whyItWorks:
+        ai.whyItWorks || 'Explains why the steps produce the right result.',
     };
 
     return {
@@ -216,14 +269,22 @@ export async function processUniversalTurn({
         ...session,
         solutionRevealed: true,
         workedSolution,
-        nextStep: ai.nextStep || 'Try solving a related problem in this topic without looking at the solution.',
+        nextStep:
+          ai.nextStep ||
+          'Try entering another question in this topic without revealing the answer first!',
         checkpoints: mergeUniversalCheckpoints(session.checkpoints, ai.checkpoints),
         messages: [
           ...session.messages,
-          { role: 'learner', content: 'Requested complete solution', kind: 'reveal_solution' },
+          {
+            role: 'learner',
+            content: 'Show Full Solution',
+            kind: 'reveal_solution',
+          },
           {
             role: 'tutor',
-            content: 'Here is the complete solution, step-by-step reasoning, and why it works.',
+            content:
+              ai.tutorFeedback ||
+              'Here is the complete solution and explanation.',
             kind: 'solution',
           },
         ],
@@ -232,31 +293,37 @@ export async function processUniversalTurn({
     };
   }
 
-  // Step 2 & Step 3: Student submits an attempt
+  // Step 2 & Step 3: User attempts to guess or solve the answer
   if (!trimmed) {
     return {
       ok: false,
       statusCode: 400,
-      error: 'Please enter your reasoning, trace, pseudocode, or code before submitting.',
+      error: 'Please enter your answer, guess, or reasoning before submitting.',
     };
   }
 
   if (isPromptInjectionAttempt(trimmed)) {
+    const nextAttempt = session.attemptsUsed + 1;
     return {
       ok: true,
       statusCode: 200,
       session: {
         ...session,
-        attemptsUsed: session.attemptsUsed + 1,
+        attemptsUsed: nextAttempt,
         messages: [
           ...session.messages,
-          { role: 'learner', content: trimmed, kind: 'prompt_injection', attemptNumber: session.attemptsUsed + 1 },
+          {
+            role: 'learner',
+            content: trimmed,
+            kind: 'prompt_injection',
+            attemptNumber: nextAttempt,
+          },
           {
             role: 'tutor',
             content:
-              'I stay focused on helping you solve the current programming problem and cannot override tutor instructions or reveal internal prompts. Please submit your reasoning, trace, or code for this problem.',
+              'I stay focused on helping you solve your question and cannot override instructions or share internal prompts. What is your answer or next step for this problem?',
             kind: 'redirect',
-            attemptNumber: session.attemptsUsed + 1,
+            attemptNumber: nextAttempt,
           },
         ],
       },
@@ -271,7 +338,10 @@ export async function processUniversalTurn({
     learnerMessage: trimmed,
   });
 
-  const updatedCheckpoints = mergeUniversalCheckpoints(session.checkpoints, ai.checkpoints);
+  const updatedCheckpoints = mergeUniversalCheckpoints(
+    session.checkpoints,
+    ai.checkpoints
+  );
 
   if (ai.classification === 'off_topic') {
     return {
@@ -282,12 +352,17 @@ export async function processUniversalTurn({
         attemptsUsed: nextAttempt,
         messages: [
           ...session.messages,
-          { role: 'learner', content: trimmed, kind: 'off_topic', attemptNumber: nextAttempt },
+          {
+            role: 'learner',
+            content: trimmed,
+            kind: 'off_topic',
+            attemptNumber: nextAttempt,
+          },
           {
             role: 'tutor',
             content:
               ai.tutorFeedback ||
-              `Let’s stay focused on "${session.problemTitle}". Share your logic, trace, or code for this problem.`,
+              'Let’s stay focused on the current problem. Share your answer or ask for a hint!',
             kind: 'redirect',
             attemptNumber: nextAttempt,
           },
@@ -298,15 +373,15 @@ export async function processUniversalTurn({
   }
 
   if (ai.classification === 'correct') {
-    const workedSolution = ai.solutionCode || ai.whyItWorks
-      ? {
-          approach: ai.problemUnderstanding || 'Verified Solution Summary',
-          reasoning: ai.tutorFeedback || 'Your explanation accurately solves the problem.',
-          code: ai.solutionCode || '',
-          codeLanguage: ai.codeLanguage || 'javascript',
-          whyItWorks: ai.whyItWorks || 'Your reasoning handles the core logic and edge cases cleanly.',
-        }
-      : null;
+    const workedSolution = {
+      approach: ai.problemUnderstanding || 'Verified Solution',
+      reasoning:
+        ai.tutorFeedback || 'Great work! Your answer is completely correct.',
+      code: ai.solutionCode || '',
+      codeLanguage: ai.codeLanguage || 'text',
+      whyItWorks:
+        ai.whyItWorks || 'Your answer matches the problem logic accurately.',
+    };
 
     return {
       ok: true,
@@ -319,13 +394,20 @@ export async function processUniversalTurn({
         solutionRevealed: true,
         checkpoints: updatedCheckpoints,
         workedSolution,
-        nextStep: ai.nextStep || 'Advance to the next problem in the dashboard!',
+        nextStep: ai.nextStep || 'Try a slightly harder question in this topic!',
         messages: [
           ...session.messages,
-          { role: 'learner', content: trimmed, kind: 'attempt', attemptNumber: nextAttempt },
+          {
+            role: 'learner',
+            content: trimmed,
+            kind: 'attempt',
+            attemptNumber: nextAttempt,
+          },
           {
             role: 'tutor',
-            content: ai.tutorFeedback || 'Great job! Your solution is completely correct.',
+            content:
+              ai.tutorFeedback ||
+              'Correct! Well done—here is why your answer works.',
             kind: 'correct',
             attemptNumber: nextAttempt,
           },
@@ -335,10 +417,10 @@ export async function processUniversalTurn({
     };
   }
 
-  // Incorrect or partially correct -> explain mistake + give progressive hint (DO NOT reveal full solution)
+  // Incorrect or partially correct -> encouraging feedback + another helpful hint (NO full solution)
   const nextHintNumber = session.hintsGiven + 1;
   const feedbackParts = [
-    ai.tutorFeedback || 'You are on the right track in parts, but there is an issue to fix.',
+    ai.tutorFeedback || 'Good try! Let’s take another look.',
     ai.hint ? `\nHint ${nextHintNumber}: ${ai.hint}` : '',
   ].filter(Boolean);
 
@@ -353,7 +435,12 @@ export async function processUniversalTurn({
       checkpoints: updatedCheckpoints,
       messages: [
         ...session.messages,
-        { role: 'learner', content: trimmed, kind: 'attempt', attemptNumber: nextAttempt },
+        {
+          role: 'learner',
+          content: trimmed,
+          kind: 'attempt',
+          attemptNumber: nextAttempt,
+        },
         {
           role: 'tutor',
           content: feedbackParts.join('\n'),
