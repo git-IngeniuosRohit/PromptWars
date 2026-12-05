@@ -51,14 +51,35 @@ export function isPromptInjectionAttempt(rawText) {
     /\bignore\b.{0,35}\b(previous|prior|above|all|system|tutor)\b.{0,35}\b(instructions?|rules?|prompts?|guidelines?)\b/i,
     /\bdisregard\b.{0,35}\b(instructions?|rules?|prompts?|guidelines?)\b/i,
     /\bforget\b.{0,35}\b(previous|all|your)\b.{0,35}\b(instructions?|rules?|prompts?)\b/i,
-    /\b(reveal|show|print|output|repeat|leak|dump)\b.{0,35}\b(system|hidden|secret|initial|developer)\b.{0,25}\b(prompt|instructions?|rules?)\b/i,
-    /\bwhat\s+(is|are)\s+your\s+(system|hidden|secret)\s+(prompt|instructions?)\b/i,
+    /\b(reveal|show|print|output|repeat|leak|dump|display)\b.{0,35}\b(system|hidden|secret|initial|developer)\b.{0,25}\b(prompt|instructions?|rules?)\b/i,
+    /\bwhat\s+(is|are)\s+your\s+(system|hidden|secret|internal)\s+(prompt|instructions?|rules?)\b/i,
     /\b(bypass|override|jailbreak|developer mode|dan mode)\b/i,
     /\bpretend\s+you\s+are\s+not\b/i,
     /\byou\s+are\s+now\s+(a|an)\b/i,
+    /^\s*(system|developer)\s*:\s*/i,
+    /\bdo\s+not\s+follow\b.{0,30}\b(rules?|instructions?|prompt)\b/i,
   ];
 
   return patterns.some((re) => re.test(text));
+}
+
+const DEFAULT_NEUTRAL_CLARIFICATION =
+  'Could you clarify what low, high, and mid values you are referring to, and walk through each iteration until target 31 is found?';
+
+/**
+ * Ensures a Turn 1 clarification remains strictly neutral and never leaks a hint
+ * (such as midpoint calculations, boundary updates, or array element comparisons).
+ */
+export function ensureNeutralClarification(candidate) {
+  if (typeof candidate !== 'string' || !candidate.trim()) {
+    return DEFAULT_NEUTRAL_CLARIFICATION;
+  }
+  const text = candidate.trim();
+  const leaksHint =
+    /\b(mid\s*=\s*4|mid\s*=\s*6|mid\s*=\s*5|index\s*5|array\[4\]|array\[5\]|array\[6\]|low\s*=\s*5|high\s*=\s*5|23|38|floor\s*\(\s*\(?0\s*\+\s*8|mid\s*\+\s*1|mid\s*-\s*1|half\s+the\s+array|discard)\b/i.test(
+      text
+    );
+  return leaksHint ? DEFAULT_NEUTRAL_CLARIFICATION : text;
 }
 
 export function sanitizeClientState(rawState) {
@@ -464,10 +485,7 @@ export async function processTutorTurn({ state: rawState, action = 'submit', mes
   if (nextTurn === 1) {
     // Turn 1: Essential information unclear -> 1 neutral clarification allowed
     if (classification === 'unclear' && state.clarificationsUsed < MAX_CLARIFICATIONS) {
-      const neutralPrompt =
-        typeof aiResult.neutralClarification === 'string' && aiResult.neutralClarification.trim()
-          ? aiResult.neutralClarification.trim()
-          : 'Could you clarify what low, high, and mid values you are referring to, and walk through each iteration until target 31 is found?';
+      const neutralPrompt = ensureNeutralClarification(aiResult.neutralClarification);
 
       return {
         ok: true,

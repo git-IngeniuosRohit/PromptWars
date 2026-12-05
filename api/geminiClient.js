@@ -2,7 +2,16 @@ import { GoogleGenAI } from '@google/genai';
 
 export const DEFAULT_PRIMARY_MODEL = 'gemini-3.8-flash';
 export const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
-const DEFAULT_TIMEOUT_MS = 25000;
+const DEFAULT_TIMEOUT_MS = 18000;
+
+const clientCache = new Map();
+
+function getGeminiClient(apiKey) {
+  if (!clientCache.has(apiKey)) {
+    clientCache.set(apiKey, new GoogleGenAI({ apiKey }));
+  }
+  return clientCache.get(apiKey);
+}
 
 export class AiServiceError extends Error {
   constructor(message, { code = 'AI_PROVIDER_ERROR', statusCode = 502 } = {}) {
@@ -107,7 +116,7 @@ async function runSingleModelAttempt({
   const invoke =
     createInteraction ||
     (async (params) => {
-      const client = new GoogleGenAI({ apiKey });
+      const client = getGeminiClient(apiKey);
       return client.interactions.create(params);
     });
 

@@ -2,11 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import dotenv from 'dotenv';
-import fs from 'node:fs';
 import path from 'node:path';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config({ path: '.env' });
+
+const ALLOWED_API_ROUTES = new Set(['tutor', 'universal-tutor', 'health']);
+const MAX_LOCAL_BODY_BYTES = 32768;
 
 function localApiPlugin() {
   return {
@@ -18,25 +20,34 @@ function localApiPlugin() {
         }
 
         const routeName = req.url.split('?')[0].replace(/^\/api\//, '').replace(/\/$/, '');
-        const handlerPath = path.resolve(process.cwd(), 'api', `${routeName}.js`);
-
-        if (!fs.existsSync(handlerPath)) {
+        if (!ALLOWED_API_ROUTES.has(routeName)) {
           res.statusCode = 404;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'API route not found' }));
+          res.end(JSON.stringify({ ok: false, error: 'API route not found' }));
           return;
         }
 
-        // Parse JSON body for POST/PUT/PATCH requests
         let rawBody = '';
+        let tooLarge = false;
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           rawBody = await new Promise((resolve) => {
             let data = '';
             req.on('data', (chunk) => {
+              if (data.length + chunk.length > MAX_LOCAL_BODY_BYTES) {
+                tooLarge = true;
+                return;
+              }
               data += chunk;
             });
             req.on('end', () => resolve(data));
           });
+        }
+
+        if (tooLarge) {
+          res.statusCode = 413;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ ok: false, error: 'Request payload is too large.' }));
+          return;
         }
 
         try {
@@ -45,7 +56,6 @@ function localApiPlugin() {
           req.body = rawBody;
         }
 
-        // Add Vercel-compatible res.status() and res.json() helpers
         res.status = (code) => {
           res.statusCode = code;
           return res;
@@ -59,12 +69,12 @@ function localApiPlugin() {
         };
 
         try {
-          const mod = await server.ssrLoadModule(`/api/${routeName}.js`);
+          const mod = await server.ssrLoadModule(path.posix.join('/api', `${routeName}.js`));
           await mod.default(req, res);
         } catch (err) {
-          console.error('[local-api] Error:', err);
+          console.error('[local-api] Error:', err?.message || 'Unknown error');
           if (!res.writableEnded) {
-            res.status(500).json({ error: 'Internal server error' });
+            res.status(500).json({ ok: false, error: 'Internal server error' });
           }
         }
       });

@@ -1,32 +1,68 @@
-# TraceTutor — Hint-First AI Programming & Algorithm Companion
+# TraceTutor — AI Interactive Learning Companion
 
-TraceTutor is an interactive AI-powered programming learning companion built to teach students through structured questions, progressive hints, and evidence-based concept tracking rather than immediately giving away answers.
+TraceTutor is an AI-powered learning companion designed to teach students through structured questions, progressive hints, and evidence-based conceptual assessment rather than immediately revealing solutions.
 
-## Architecture Overview
+---
 
-TraceTutor preserves the **Official Featured Binary Search Challenge** as its primary landing tab while expanding into a **Universal Hint-First AI Programming Tutor** across 9 curriculum topics and custom user-submitted problems:
+## 1. Project Overview
 
-1. **Featured Official Challenge — Binary Search (`api/tutor.js`, `shared/tutorEngine.js`):**
-   - Concept Card array `[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`, zero-based indexing, and the 10 official Binary Search rules.
-   - Application-enforced limits: max 3 turns, max 2 progressive hints, max 1 neutral clarification (Turn 1 only; caps hints at Hint 1 if used), partial answers treated as incorrect, prompt-injection protection, `Show Solution`, `Start New Run`, Understanding Summary (`Demonstrated Understanding`, `Developing`, `Getting Started`), and 5 Evidence-Based Learning Trace checkpoints.
-2. **Universal Hint-First Programming Tutor (`api/universal-tutor.js`, `shared/universalTutorEngine.js`, `shared/curriculumData.js`):**
-   - **9 Curriculum Topics (32 total tracks/problems):** Binary Search (Featured), Basic Programming (5), Conditions (4), Loops (4), Arrays (4), Strings (3), Functions (3), Sorting Algorithms (4), and Data Structures (4), plus a **Custom Problem** mode for any user-entered programming prompt.
-   - **4-Step Hint-First Flow:**
-     - **Step 1 – Understand:** AI reads the problem, explains what to solve, adapts its pedagogical style (I/O math, branching, iteration trace, pass-by-pass sorting, call stack, or container state), and gives Hint 1 without revealing the solution.
-     - **Step 2 & 3 – Attempt & Evaluate:** Student submits reasoning, trace, pseudocode, or code in any language; AI evaluates accuracy, explains mistakes, and provides progressive hints.
-     - **Step 4 – Reveal Solution:** Available after at least one student attempt (or upon solving), displaying the complete approach, step-by-step reasoning, code, why it works, and one recommended next step.
-3. **Problem Selection Dashboard & Theme System (`src/components/DashboardPanel.jsx`, `src/App.jsx`):**
-   - Displays topic cards, overall completion progress, completed counts, recommended next problem, and topic/difficulty filters (`Beginner`, `Intermediate`, `Advanced`).
-   - Full **Light Mode & Dark Mode** support persisted in `localStorage` (`tracetutor_theme`), with developer-focused terminal chips and high-contrast surfaces.
+TraceTutor centers on the official **Binary Search** Concept Card (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`, zero-based indexing) and expands into a multi-topic hint-first workspace (`Addition`, `Subtraction`, `Multiplication`, `Division`, and `Other Problems`) accessible with zero login or student registration.
 
-## Tech Stack
+### Mandatory Binary Search Challenge Rules (Application-Enforced)
+- **Maximum 3 learner turns per run** (every submission counts, including empty, off-topic, and prompt-injection messages).
+- **Maximum 2 progressive hints per run** (Hint 1 guides initial midpoint `mid = floor((0 + 8) / 2)` & comparison; Hint 2 helps narrow the remaining range without spoiling index `5`).
+- **Maximum 1 neutral clarification per run** (Turn 1 only when essential info is unclear; validated to never contain hints; does not lower understanding level; caps hints at Hint 1 if used).
+- **Partially correct answers** are treated as incorrect for turn progression.
+- **Show Solution** immediately reveals the full worked trace, consumes the current turn, and ends the run.
+- **Understanding Summary:** Assigns `Demonstrated Understanding`, `Developing`, or `Getting Started`, explains why, and recommends one tailored next step (or tracing an absent target if no gap remains) without invented percentages.
+- **Evidence-Based Learning Trace:** Evaluates 5 core Binary Search checkpoints (`Demonstrated`, `Developing`, `Not yet demonstrated`) grounded in observed student responses.
 
-- **Frontend:** React 19, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons
-- **Backend:** Vercel-compatible Node.js Serverless API Functions (`api/tutor.js`, `api/universal-tutor.js`, `api/health.js`)
-- **AI SDK & Models:** Official Google GenAI JavaScript SDK (`@google/genai` 3.7.0) using the free-tier `gemini-3.8-flash` primary model with automatic fallback to free-tier `gemini-3.5-flash-lite` via `client.interactions.create()` (`store: false`, `thinking_level: 'low'`, JSON Schema structured output)
-- **Testing:** Node.js test runner (`node --test tests/*.test.js`)
+---
 
-## Local Setup
+## 2. Architecture
+
+- **Frontend (`src/`):** React 19 + Vite 6 + Tailwind CSS v4 with a collapsible sidebar, light/dark themes, and lazy-loaded secondary views (`DashboardPanel`, `UniversalTutorView`, `HistoryPanel`, `SettingsPanel`) so the primary Binary Search experience loads cleanly.
+- **Shared State Machines (`shared/`):** Pure, deterministic state machines (`shared/tutorEngine.js`, `shared/universalTutorEngine.js`) enforce all turn, hint, clarification, and security boundaries independently of the AI model.
+- **Serverless Backend (`api/`):** Vercel-compatible Node.js serverless endpoints (`api/tutor.js`, `api/universal-tutor.js`, `api/health.js`) sharing request validation (`api/httpHelpers.js`) and a resilient Gemini client (`api/geminiClient.js`).
+
+---
+
+## 3. Technology Stack
+
+- **UI:** React 19, Vite 6, Tailwind CSS v4, Lucide React icons
+- **Backend:** Node.js Serverless Functions (Vercel)
+- **AI:** Official `@google/genai` JavaScript SDK (`^3.7.0`) using Gemini Developer API free-tier models
+- **Testing:** Node.js built-in test runner (`node --test`)
+
+---
+
+## 4. Google Gemini Integration
+
+All AI requests run exclusively on the server via `api/geminiClient.js`:
+- **Primary Model:** `gemini-3.8-flash` (`GEMINI_PRIMARY_MODEL`)
+- **Automatic Fallback Model:** `gemini-3.5-flash-lite` (`GEMINI_FALLBACK_MODEL`)
+- **Resilience:** Calls `@google/genai` (`client.interactions.create`, `store: false`, `thinking_level: 'low'`) with a cached SDK client instance and JSON Schema `response_format`. If the primary model returns a timeout (`MODEL_TIMEOUT`), rate limit (`429`), not-found (`404`), malformed JSON, or transient error (`5xx`), the exact same prompt, Concept Card, conversation context, and schema are automatically retried on `gemini-3.5-flash-lite` without resetting learner state or counters. Server logs record which model handled each request without leaking secrets.
+
+---
+
+## 5. Prompt Engineering Approach
+
+- **Single Source of Truth:** The Binary Search Concept Card and Reference Answer (`mid = 4, 6, 5`, `low = 5`, `high = 5`, index `5`, 3 inspected elements) are embedded directly in `SYSTEM_INSTRUCTION` (`api/geminiTutor.js`).
+- **Structured JSON Outputs:** Responses conform to a strict JSON Schema (`classification`, `misconception`, `tutorMessage`, `neutralClarification`, `hint1`, `hint2`, `nextStep`, and 5 `checkpoints`) and pass through `validateAiPayload()` and `ensureNeutralClarification()` before reaching the UI.
+- **Untrusted Input Isolation:** Learner messages are wrapped in `<untrusted_learner_input>` tags and treated strictly as data.
+
+---
+
+## 6. Security Practices
+
+- **Server-Side Secrets Only:** `GEMINI_API_KEY` stays strictly in `.env.local` (gitignored) and Vercel Environment Variables; never bundled into `dist/` or committed to Git.
+- **Prompt Injection Defense:** Deterministic pre-filtering (`isPromptInjectionAttempt`) plus system-level isolation prevent instruction overrides, prompt leaks, and disguised `show_solution` attempts.
+- **Request Validation & Headers:** `api/httpHelpers.js` enforces `POST`, JSON validity, `32KB` max payload, and `2,500`-char message limits; `vite.config.js` allowlists local API routes; `vercel.json` sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`.
+- **No PII / No Login:** Stateless server execution with `store: false` and optional browser-only `localStorage` preferences.
+
+---
+
+## 7. Setup Instructions
 
 1. Install dependencies:
    ```bash
@@ -36,19 +72,41 @@ TraceTutor preserves the **Official Featured Binary Search Challenge** as its pr
    ```bash
    cp .env.example .env.local
    ```
-   Set `GEMINI_API_KEY`, `GEMINI_PRIMARY_MODEL=gemini-3.8-flash`, and `GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite` in `.env.local` (never commit `.env.local`).
-3. Run development server:
+   Add your Google AI Studio key in `.env.local`:
+   ```env
+   GEMINI_API_KEY=your_gemini_api_key_here
+   GEMINI_PRIMARY_MODEL=gemini-3.8-flash
+   GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+   ```
+3. Start the local dev server (React + `/api/*` middleware):
    ```bash
    npm run dev
    ```
-4. Run automated tests and production build:
-   ```bash
-   npm test
-   npm run build
-   ```
 
-## Security & Privacy
+---
 
-- `GEMINI_API_KEY` stays strictly server-side in environment variables and is never bundled into client assets or pushed to GitHub.
-- Untrusted learner input is wrapped in `<untrusted_learner_input>` delimiters and screened by deterministic prompt-injection detection (`isPromptInjectionAttempt`).
-- No database, no student login, and no personal data collection; progress & theme preferences are stored only locally in the browser (`localStorage`).
+## 8. Testing Instructions
+
+Run the complete automated test suite (25 tests covering all Binary Search rules, fallback behavior, security/validation guards, and universal hint-first flows) and production build:
+
+```bash
+npm test
+npm run build
+```
+
+---
+
+## 9. Deployment Instructions
+
+1. Push the repository to a public GitHub repository (confirm `.env.local` is not tracked).
+2. Import the repository in **Vercel** (Framework Preset: **Vite**).
+3. Add `GEMINI_API_KEY`, `GEMINI_PRIMARY_MODEL=gemini-3.8-flash`, and `GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite` under **Project Settings → Environment Variables**.
+4. Deploy and verify `GET /api/health` returns `"aiConfigured": true`.
+
+---
+
+## 10. Known Limitations
+
+- The flagship Binary Search challenge intentionally evaluates only the official Concept Card (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`).
+- Free-tier Gemini API latency and rate limits depend on Google AI Studio capacity; if both `gemini-3.8-flash` and `gemini-3.5-flash-lite` fail or hit quota simultaneously, the UI displays an honest fallback error without consuming the learner's turn.
+- Learning history and theme preferences persist locally in `localStorage` without cross-device sync (by design, to avoid login or PII collection).
