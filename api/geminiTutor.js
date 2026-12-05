@@ -207,7 +207,7 @@ ${learnerMessage}
 Evaluate the learner's understanding across the run so far, remember any previous hints given, and return the structured JSON object.`;
 }
 
-function parseJsonSafely(rawText) {
+export function parseJsonSafely(rawText) {
   const trimmed = rawText.trim();
   const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
