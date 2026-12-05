@@ -207,8 +207,15 @@ ${learnerMessage}
 Evaluate the learner's understanding across the run so far, remember any previous hints given, and return the structured JSON object.`;
 }
 
+function parseJsonSafely(rawText) {
+  const trimmed = rawText.trim();
+  const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+  return JSON.parse(candidate);
+}
+
 export async function evaluateWithGemini({ mode, learnerMessage, state, nextTurn }) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   if (!apiKey || apiKey === 'your_gemini_api_key_here') {
     throw new AiServiceError(
       'GEMINI_API_KEY is missing. Add your Gemini Developer API key to .env.local (locally) or Vercel Environment Variables to enable the AI tutor.',
@@ -216,7 +223,7 @@ export async function evaluateWithGemini({ mode, learnerMessage, state, nextTurn
     );
   }
 
-  const model = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+  const model = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim();
   const client = new GoogleGenAI({ apiKey });
 
   let interaction;
@@ -228,7 +235,8 @@ export async function evaluateWithGemini({ mode, learnerMessage, state, nextTurn
       store: false,
       generation_config: {
         temperature: 0.2,
-        max_output_tokens: 1400,
+        thinking_level: 'low',
+        max_output_tokens: 4096,
       },
       response_format: {
         type: 'text',
@@ -255,7 +263,7 @@ export async function evaluateWithGemini({ mode, learnerMessage, state, nextTurn
 
   let parsed;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = parseJsonSafely(rawText);
   } catch {
     throw new AiServiceError('Gemini API returned malformed JSON output.', {
       code: 'INVALID_AI_JSON',
