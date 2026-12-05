@@ -76,3 +76,4 @@ The deterministic state machine in `shared/tutorEngine.js`—never the LLM—enf
 2. Import the repository in Vercel (Framework Preset: Vite; automatically detects `api/*.js` serverless functions and `vercel.json`).
 3. Add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL=gemini-4-hydrogen`) in Vercel Project Settings → Environment Variables.
 4. Deploy and verify `/api/health` returns `aiConfigured: true`.
+# PromptWars
